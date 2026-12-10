@@ -191,6 +191,7 @@ th{background:#f7f9fb;position:sticky;top:0;z-index:1}
     <div class="actions">
       <label class="upload-label primary" for="file">＋ Manual Excel Upload</label>
       <label class="upload-label" for="remarkFile" style="background:#0288d1;color:#fff;border-color:#0288d1">📤 B-Remarks</label>
+      <button type="button" onclick="exportActiveTabCsv()" title="Download rows currently shown in the active tab">⇩ Export Visible CSV</button>
       <button onclick="loadAllExcelData()">↻ Refresh</button>
       <button onclick="handleLogout()" style="background:#c52f2f;color:#fff;border:none">Logout</button>
     </div>
@@ -519,6 +520,7 @@ function switchDashboardTab(btn){
     <span id="pickerLastSyncWrap"></span>
   </div>
 </section>
+
 </main>
 
 <script>
@@ -830,6 +832,13 @@ function orderLevel(rows){
       ["Order Qty","Picked Qty","Shipped Qty","Open Qty"].forEach(k=>{
         if(get(r,[k])) x[k]=num(get(x,[k]))+num(get(r,[k]));
       });
+      const shipmentFields=new Set(["actualshipdate","manifestcreatedate","manifestno","manifestnumber","deliverydate","deliverystatus"]);
+      Object.keys(r).forEach(k=>{
+        const field=k.toLowerCase().replace(/[^a-z0-9]/g,"");
+        if(!shipmentFields.has(field)||r[k]===undefined||r[k]===null||r[k]==="")return;
+        const targetKey=Object.keys(x).find(existing=>existing.toLowerCase().replace(/[^a-z0-9]/g,"")===field)||k;
+        if(x[targetKey]===undefined||x[targetKey]===null||x[targetKey]==="")x[targetKey]=r[k];
+      });
     }
   });
   const orders=map.size > 0 ? [...map.values()] : rows;
@@ -841,7 +850,12 @@ function orderLevel(rows){
     const orderQty=num(get(order,["Order Qty","Qty"]));
     const shippedQty=num(get(order,["Shipped Qty"]));
     const openQty=num(get(order,["Open Qty"]));
-    if(status==="packed"&&orderQty>0&&shippedQty>=orderQty&&openQty<=0){
+    const actualShipDate=get(order,["Actual_ShipDate","Actual_ShipDate ","Ship_Date","Shipped_Date"]);
+    const deliveryStatus=norm(get(order,["Delivery Status","DeliveryStatus"])).toLowerCase();
+    const shippedEvidence=!!actualShipDate||deliveryStatus.includes("shipped");
+    if(status==="pick complete"&&shippedEvidence){
+      order.Status="Shipped Complete";
+    }else if(status==="packed"&&orderQty>0&&shippedQty>=orderQty&&openQty<=0){
       order.Status="Shipped Complete";
     }
   });
@@ -1062,10 +1076,11 @@ function miniChart(id,pairs){const e=$(id);if(!pairs.length){e.innerHTML='<div c
 function monthTrendRows(){
   const byMonth={};
   orderRows.forEach(r=>{
-    const month=dateKey(get(r,["Order create date","OrderDate","Order_Date","Date"])).slice(0,7);
+    const orderDate=dateKey(get(r,["Order create date","OrderDate","Order_Date","Date"]));
+    const month=orderDate.slice(0,7);
     if(!/^\d{4}-\d{2}$/.test(month))return;
-    if(!byMonth[month])byMonth[month]={month,orders:0,qty:0,picked:0,shipped:0,open:0};
-    const x=byMonth[month];x.orders++;x.qty+=num(get(r,["Order Qty","Qty"]));x.picked+=num(get(r,["Picked Qty"]));x.shipped+=num(get(r,["Shipped Qty"]));x.open+=num(get(r,["Open Qty"]));
+    if(!byMonth[month])byMonth[month]={month,orders:0,qty:0,picked:0,shipped:0,open:0,lastDate:""};
+    const x=byMonth[month];x.orders++;x.qty+=num(get(r,["Order Qty","Qty"]));x.picked+=num(get(r,["Picked Qty"]));x.shipped+=num(get(r,["Shipped Qty"]));x.open+=num(get(r,["Open Qty"]));if(orderDate>x.lastDate)x.lastDate=orderDate;
   });
   return Object.values(byMonth).sort((a,b)=>a.month.localeCompare(b.month));
 }
@@ -1094,7 +1109,9 @@ function renderMonthlyTrends(){
   if(latest){
     const previousHtml=previous?`<div class="kpi"><small>Previous Month</small><strong>${esc(previous.month)}</strong><div class="trend-kpi-sub">${previous.orders.toLocaleString()} orders · Qty ${previous.qty.toLocaleString()}</div></div>`:`<div class="kpi"><small>Previous Month</small><strong>—</strong><div class="trend-kpi-sub">No earlier month available</div></div>`;
     $("monthlyCompareKpis").innerHTML=`<div class="kpi"><small>Latest Month</small><strong>${esc(latest.month)}</strong><div class="trend-kpi-sub">${latest.orders.toLocaleString()} orders · Qty ${latest.qty.toLocaleString()}</div></div>${previousHtml}${deltaCard("Orders Δ",delta(latest,previous,"orders"),pct(latest,previous,"orders"))}${deltaCard("Order Qty Δ",delta(latest,previous,"qty"),pct(latest,previous,"qty"))}`;
-    $("monthlyCompareNote").textContent=previous?`${latest.month} compared with ${previous.month}. Positive values indicate an increase.`:`Only one month is available, so a month-over-month comparison is not yet possible.`;
+    const currentMonth=todayDateKey().slice(0,7)===latest.month;
+    const completeness=currentMonth?` Current month is in progress${latest.lastDate?` through ${latest.lastDate}`:""}; its comparison is partial.`:"";
+    $("monthlyCompareNote").textContent=(previous?`${latest.month} compared with ${previous.month}. Positive values indicate an increase.`:`Only one month is available, so a month-over-month comparison is not yet possible.`)+completeness;
   }else{$("monthlyCompareKpis").innerHTML="";$("monthlyCompareNote").textContent="No monthly data available.";}
   $("monthlyTrendTbody").innerHTML=rows.slice().reverse().map(x=>{
     const prev=rows[rows.findIndex(y=>y.month===x.month)-1];
@@ -1227,7 +1244,8 @@ function buildSlaRows(){
     if(status==="cancelled"||status==="closed")return {...r,_sla:"Cancelled",_hours:null,_due:od?new Date(od.getTime()+48*3600000):null,_slaMilestone:"Cancelled"};
     if(!od)return {...r,_sla:"No Order Create Date",_hours:null,_due:null,_slaMilestone:""};
     const due=new Date(od.getTime()+48*3600000);
-    const isShippedStatus=SHIPPED_STATUSES.has(status);
+    const deliveryStatus=norm(get(r,["Delivery Status","DeliveryStatus"])).toLowerCase();
+    const isShippedStatus=SHIPPED_STATUSES.has(status)||deliveryStatus.includes("shipped");
     // Status already says shipped/delivered but Actual_ShipDate is blank in the export -
     // fall back to Manifest Create Date so a genuinely shipped order isn't shown as "Open".
     if(!sd && isShippedStatus){
@@ -1862,7 +1880,9 @@ function renderPickerKpis(rows){
 }
 function renderPickerYesterday(){
   const d=pickerYesterdayKey(),rows=pickerRows.filter(r=>pickerDateKey(pickerField(r,["Pick Date","PickDate"]))===d);
-  $("pickerYesterdayNote").textContent=`Yesterday (${d}) based on Pick Date.`;
+  const coverage=[...new Set(pickerRows.map(r=>pickerDateKey(pickerField(r,["Pick Date","PickDate"]))).filter(Boolean))].sort();
+  const outsideCoverage=coverage.length&&(d<coverage[0]||d>coverage[coverage.length-1]);
+  $("pickerYesterdayNote").textContent=outsideCoverage?`Yesterday (${d}) is outside loaded Pick Date coverage (${coverage[0]} → ${coverage[coverage.length-1]}). Zeroes below mean data is not loaded for that date.`:`Yesterday (${d}) based on Pick Date. Zeroes indicate no matching picker rows in the loaded data.`;
   $("pickerYesterdayCards").innerHTML=[
     ["Pick Users",new Set(rows.map(pickerUserKey).filter(Boolean)).size],
     ["Unique Orders",new Set(rows.map(pickerOrder).filter(Boolean)).size],
@@ -1898,6 +1918,28 @@ function renderPickerTab(){
   renderPickerKpis(rows);renderPickerYesterday();renderPickerPerformance(rows);renderPickerOrderSummary(rows);renderPickerBinSummary(rows);
   const dates=[...new Set(pickerRows.map(r=>pickerDateKey(pickerField(r,["Pick Date","PickDate"]))).filter(Boolean))].sort();
   $("pickerCoverageNote").textContent=`Picker data coverage (Pick Date): ${dates[0]||"—"} → ${dates[dates.length-1]||"—"} • ${pickerRows.length.toLocaleString()} report rows`;
+}
+
+function exportActiveTabCsv(){
+  const panel=document.querySelector(".tab-panel.active-panel");
+  if(!panel){alert("Open a dashboard tab before exporting.");return;}
+  const tables=[...panel.querySelectorAll("table")];
+  if(!tables.length){alert("There is no table to export in this tab.");return;}
+  const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
+  const lines=[];
+  tables.forEach((table,index)=>{
+    if(index)lines.push("");
+    const title=table.closest("section")?.querySelector("h2,h3,.section-title")?.textContent?.trim();
+    if(title)lines.push(quote(title));
+    [...table.querySelectorAll("tr")].forEach(row=>{
+      const cells=[...row.querySelectorAll("th,td")].map(cell=>quote(cell.innerText.trim()));
+      if(cells.length)lines.push(cells.join(","));
+    });
+  });
+  const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  const tabName=document.querySelector(".tab.active")?.textContent.trim().replace(/[^a-z0-9]+/gi,"-").replace(/^-|-$/g,"")||"dashboard";
+  link.href=url;link.download=`${tabName}-visible-report-${todayDateKey()}.csv`;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
 }
 function clearPickerFilters(){
   $("pickerScopeFilter").value="all";$("pickerUserFilter").value="";$("pickerBinGroupFilter").value="";$("pickerWarehouseFilter").value="";$("pickerDateFilter").value="";$("pickerOrderTypeFilter").value="";

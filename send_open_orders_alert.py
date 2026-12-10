@@ -85,6 +85,7 @@ ORDER_ID_FIELDS = ["Order No", "OrderNo", "Order Number", "Order_No", "Order_Num
 DATE_FIELDS = ["Order create date", "OrderDate", "Order_Date", "Date"]
 SHIP_DATE_FIELDS = ["Actual_ShipDate", "Ship_Date", "Shipped_Date"]
 MANIFEST_DATE_FIELDS = ["Manifest Create Date", "Manifest_Create_Date", "ManifestCreateDate"]
+DELIVERY_STATUS_FIELDS = ["Delivery Status", "DeliveryStatus"]
 WAREHOUSE_FIELDS = ["FulfillmentLocationName", "Warehouse", "Location"]
 FINANCE_CATEGORY_FIELDS = ["finance_category", "Finance Category", "Category"]
 # Dashboard is scoped to a single warehouse only - kept in sync with
@@ -215,6 +216,17 @@ def order_level(rows):
                         order[field] = float(get(order, [field]) or 0) + float(value)
                     except (TypeError, ValueError):
                         pass
+            # Keep a populated shipment/manifest value from any line of the
+            # order instead of leaving the order-level copy blank.
+            shipment_fields = {"actualshipdate", "manifestcreatedate", "manifestno", "manifestnumber", "deliverydate", "deliverystatus"}
+            for key, value in r.items():
+                field_key = str(key).lower().replace(" ", "").replace("_", "")
+                if field_key not in shipment_fields or value in (None, ""):
+                    continue
+                lower_map = {str(existing).lower().replace(" ", "").replace("_", ""): existing for existing in order.keys()}
+                target_key = lower_map.get(field_key, key)
+                if order.get(target_key) in (None, ""):
+                    order[target_key] = value
 
     orders = list(seen.values())
     for order in orders:
@@ -225,7 +237,12 @@ def order_level(rows):
             open_qty = float(get(order, ["Open Qty"]) or 0)
         except (TypeError, ValueError):
             continue
-        if status == "packed" and order_qty > 0 and shipped_qty >= order_qty and open_qty <= 0:
+        actual_ship_date = get(order, SHIP_DATE_FIELDS)
+        delivery_status = norm(get(order, DELIVERY_STATUS_FIELDS)).lower()
+        shipped_evidence = bool(actual_ship_date) or "shipped" in delivery_status
+        if status == "pick complete" and shipped_evidence:
+            order["Status"] = "Shipped Complete"
+        elif status == "packed" and order_qty > 0 and shipped_qty >= order_qty and open_qty <= 0:
             order["Status"] = "Shipped Complete"
     return orders
 
@@ -252,7 +269,8 @@ def build_open_orders(rows, remarks_map=None):
             continue
 
         sd = parse_date(get(r, SHIP_DATE_FIELDS))
-        is_shipped_status = status in SHIPPED_STATUSES
+        delivery_status = norm(get(r, DELIVERY_STATUS_FIELDS)).lower()
+        is_shipped_status = status in SHIPPED_STATUSES or "shipped" in delivery_status
 
         if not sd and is_shipped_status:
             sd = parse_date(get(r, MANIFEST_DATE_FIELDS))
