@@ -832,6 +832,9 @@ function orderLevel(rows){
       ["Order Qty","Picked Qty","Shipped Qty","Open Qty"].forEach(k=>{
         if(get(r,[k])) x[k]=num(get(x,[k]))+num(get(r,[k]));
       });
+      // Preserve shipment/manifest fields when another line for this order
+      // has the value and the first line was blank. Keep the first populated
+      // value to avoid replacing a real timestamp with a later blank.
       const shipmentFields=new Set(["actualshipdate","manifestcreatedate","manifestno","manifestnumber","deliverydate","deliverystatus"]);
       Object.keys(r).forEach(k=>{
         const field=k.toLowerCase().replace(/[^a-z0-9]/g,"");
