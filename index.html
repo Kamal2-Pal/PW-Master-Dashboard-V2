@@ -830,6 +830,16 @@ function orderLevel(rows){
       ["Order Qty","Picked Qty","Shipped Qty","Open Qty"].forEach(k=>{
         if(get(r,[k])) x[k]=num(get(x,[k]))+num(get(r,[k]));
       });
+      // Preserve shipment/manifest fields when another line for this order
+      // has the value and the first line was blank. Keep the first populated
+      // value to avoid replacing a real timestamp with a later blank.
+      const shipmentFields=new Set(["actualshipdate","manifestcreatedate","manifestno","manifestnumber","deliverydate","deliverystatus"]);
+      Object.keys(r).forEach(k=>{
+        const field=k.toLowerCase().replace(/[^a-z0-9]/g,"");
+        if(!shipmentFields.has(field)||r[k]===undefined||r[k]===null||r[k]==="")return;
+        const targetKey=Object.keys(x).find(existing=>existing.toLowerCase().replace(/[^a-z0-9]/g,"")===field)||k;
+        if(x[targetKey]===undefined||x[targetKey]===null||x[targetKey]==="")x[targetKey]=r[k];
+      });
     }
   });
   const orders=map.size > 0 ? [...map.values()] : rows;
@@ -841,7 +851,12 @@ function orderLevel(rows){
     const orderQty=num(get(order,["Order Qty","Qty"]));
     const shippedQty=num(get(order,["Shipped Qty"]));
     const openQty=num(get(order,["Open Qty"]));
-    if(status==="packed"&&orderQty>0&&shippedQty>=orderQty&&openQty<=0){
+    const actualShipDate=get(order,["Actual_ShipDate","Actual_ShipDate ","Ship_Date","Shipped_Date"]);
+    const deliveryStatus=norm(get(order,["Delivery Status","DeliveryStatus"])).toLowerCase();
+    const shippedEvidence=!!actualShipDate||deliveryStatus.includes("shipped");
+    if(status==="pick complete"&&shippedEvidence){
+      order.Status="Shipped Complete";
+    }else if(status==="packed"&&orderQty>0&&shippedQty>=orderQty&&openQty<=0){
       order.Status="Shipped Complete";
     }
   });
@@ -1227,7 +1242,8 @@ function buildSlaRows(){
     if(status==="cancelled"||status==="closed")return {...r,_sla:"Cancelled",_hours:null,_due:od?new Date(od.getTime()+48*3600000):null,_slaMilestone:"Cancelled"};
     if(!od)return {...r,_sla:"No Order Create Date",_hours:null,_due:null,_slaMilestone:""};
     const due=new Date(od.getTime()+48*3600000);
-    const isShippedStatus=SHIPPED_STATUSES.has(status);
+    const deliveryStatus=norm(get(r,["Delivery Status","DeliveryStatus"])).toLowerCase();
+    const isShippedStatus=SHIPPED_STATUSES.has(status)||deliveryStatus.includes("shipped");
     // Status already says shipped/delivered but Actual_ShipDate is blank in the export -
     // fall back to Manifest Create Date so a genuinely shipped order isn't shown as "Open".
     if(!sd && isShippedStatus){
