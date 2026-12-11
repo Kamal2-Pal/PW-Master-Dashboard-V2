@@ -274,6 +274,7 @@ function switchDashboardTab(btn){
   <div class="trend-controls" aria-label="Monthly chart slicers">
     <label class="field">Chart Window<select id="trendWindow" onchange="renderMonthlyTrends()"><option value="3">Last 3 Months</option><option value="6">Last 6 Months</option><option value="12">Last 12 Months</option><option value="all">All Available Months</option></select></label>
     <label class="field">Measure<select id="trendMetric" onchange="renderMonthlyTrends()"><option value="orders">Unique Orders</option><option value="qty">Order Qty</option><option value="picked">Picked Qty</option><option value="shipped">Shipped Qty</option><option value="open">Open Qty</option></select></label>
+    <label class="field">Finance Category<select id="trendFinanceCategory" onchange="renderMonthlyTrends()"><option value="">All Finance Categories</option></select></label>
     <div class="trend-hint">Both charts use the same measure for a clear comparison.</div>
   </div>
   <div class="kpis" id="monthlyCompareKpis"></div>
@@ -1078,7 +1079,9 @@ function miniChart(id,pairs){const e=$(id);if(!pairs.length){e.innerHTML='<div c
 
 function monthTrendRows(){
   const byMonth={};
+  const financeCategory=norm($("trendFinanceCategory")?.value);
   orderRows.forEach(r=>{
+    if(financeCategory&&norm(get(r,["finance_category","Finance Category","Category"]))!==financeCategory)return;
     const orderDate=dateKey(get(r,["Order create date","OrderDate","Order_Date","Date"]));
     const month=orderDate.slice(0,7);
     if(!/^\d{4}-\d{2}$/.test(month))return;
@@ -1100,10 +1103,11 @@ function renderMonthlyTrends(){
   const windowValue=$("trendWindow")?.value||"3",windowLabel=windowValue==="all"?"All Available Months":`Last ${windowValue} Months`;
   const recentRows=windowValue==="all"?rows:rows.slice(-Math.max(1,Number(windowValue)||3));
   const metricKey=$("trendMetric")?.value||"orders";
+  const financeCategory=norm($("trendFinanceCategory")?.value),categoryNote=financeCategory?` · ${financeCategory}`:"";
   const metricLabel={orders:"Unique Orders",qty:"Order Qty",picked:"Picked Qty",shipped:"Shipped Qty",open:"Open Qty"}[metricKey]||"Unique Orders";
   $("recentMonthTitle").textContent=windowLabel;
-  $("recentMonthNote").textContent=`${metricLabel} · ${recentRows.length} available month${recentRows.length===1?"":"s"}`;
-  $("allMonthNote").textContent=`${metricLabel} · Complete loaded history`;
+  $("recentMonthNote").textContent=`${metricLabel} · ${recentRows.length} available month${recentRows.length===1?"":"s"}${categoryNote}`;
+  $("allMonthNote").textContent=`${metricLabel} · Complete loaded history${categoryNote}`;
   renderMonthTrendChart("recentMonthChart",recentRows,metricKey,metricLabel);
   renderMonthTrendChart("allMonthChart",rows,metricKey,metricLabel);
   const delta=(a,b,key)=>b?((a[key]-b[key])>=0?"+":"")+(a[key]-b[key]).toLocaleString():"—";
@@ -1125,6 +1129,7 @@ function renderMonthlyTrends(){
 function populateFilters(){
   fill("warehouse",orderRows.map(r=>get(r,["FulfillmentLocationName","Warehouse","Location"])),"All Warehouses");
   fill("channel",orderRows.map(r=>get(r,["finance_category","Finance Category","Category"])),"All Finance Categories");
+  fill("trendFinanceCategory",orderRows.map(r=>get(r,["finance_category","Finance Category","Category"])),"All Finance Categories");
   fill("status",orderRows.map(r=>get(r,["Status"])),"All Status");
   fill("orderType",orderRows.map(r=>get(r,["Order Type","OrderType"])),"All Order Types");
   populateMonths();
