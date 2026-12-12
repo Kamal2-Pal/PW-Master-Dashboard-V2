@@ -1090,12 +1090,17 @@ function monthTrendRows(){
   });
   return Object.values(byMonth).sort((a,b)=>a.month.localeCompare(b.month));
 }
+function formatTrendMonth(month){
+  const match=/^(\d{4})-(\d{2})$/.exec(String(month??""));
+  const monthNames=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  return match&&Number(match[2])>=1&&Number(match[2])<=12?`${match[1]}-${monthNames[Number(match[2])-1]}`:String(month??"");
+}
 function renderMonthTrendChart(id,rows,key,label){
   const el=$(id);if(!rows.length){el.innerHTML='<div class="note">No monthly data available.</div>';return;}
   const max=Math.max(1,...rows.map(x=>num(x[key]))),color=key==="orders"?"#2d8cff":"#f57c00";
   el.innerHTML=`<div class="legend"><i style="background:${color}"></i>${esc(label)}</div><div class="bars">${rows.map(x=>{
     const value=num(x[key]),height=value?Math.max(4,value/max*190):0;
-    return `<div class="month-group" title="${esc(x.month)} · ${esc(label)}: ${value.toLocaleString()}"><b class="bar-value">${value.toLocaleString()}</b><i class="single-bar" style="height:${height}px;background:linear-gradient(180deg,${color}99,${color})"></i><span class="month-label">${esc(x.month)}</span></div>`;
+    return `<div class="month-group" title="${esc(formatTrendMonth(x.month))} · ${esc(label)}: ${value.toLocaleString()}"><b class="bar-value">${value.toLocaleString()}</b><i class="single-bar" style="height:${height}px;background:linear-gradient(180deg,${color}99,${color})"></i><span class="month-label">${esc(formatTrendMonth(x.month))}</span></div>`;
   }).join("")}</div>`;
 }
 function renderMonthlyTrends(){
@@ -1114,15 +1119,15 @@ function renderMonthlyTrends(){
   const pct=(a,b,key)=>!b||!b[key]?"—":`${((a[key]-b[key])/b[key]*100>=0?"+":"")}${((a[key]-b[key])/b[key]*100).toFixed(1)}%`;
   const deltaCard=(label,value,percent)=>`<div class="kpi"><small>${esc(label)}</small><strong class="${value.startsWith("-")?"trend-kpi-negative":"trend-kpi-positive"}">${esc(value)}</strong><div class="trend-kpi-sub">${esc(percent)} vs previous month</div></div>`;
   if(latest){
-    const previousHtml=previous?`<div class="kpi"><small>Previous Month</small><strong>${esc(previous.month)}</strong><div class="trend-kpi-sub">${previous.orders.toLocaleString()} orders · Qty ${previous.qty.toLocaleString()}</div></div>`:`<div class="kpi"><small>Previous Month</small><strong>—</strong><div class="trend-kpi-sub">No earlier month available</div></div>`;
-    $("monthlyCompareKpis").innerHTML=`<div class="kpi"><small>Latest Month</small><strong>${esc(latest.month)}</strong><div class="trend-kpi-sub">${latest.orders.toLocaleString()} orders · Qty ${latest.qty.toLocaleString()}</div></div>${previousHtml}${deltaCard("Orders Δ",delta(latest,previous,"orders"),pct(latest,previous,"orders"))}${deltaCard("Order Qty Δ",delta(latest,previous,"qty"),pct(latest,previous,"qty"))}`;
+    const previousHtml=previous?`<div class="kpi"><small>Previous Month</small><strong>${esc(formatTrendMonth(previous.month))}</strong><div class="trend-kpi-sub">${previous.orders.toLocaleString()} orders · Qty ${previous.qty.toLocaleString()}</div></div>`:`<div class="kpi"><small>Previous Month</small><strong>—</strong><div class="trend-kpi-sub">No earlier month available</div></div>`;
+    $("monthlyCompareKpis").innerHTML=`<div class="kpi"><small>Latest Month</small><strong>${esc(formatTrendMonth(latest.month))}</strong><div class="trend-kpi-sub">${latest.orders.toLocaleString()} orders · Qty ${latest.qty.toLocaleString()}</div></div>${previousHtml}${deltaCard("Orders Δ",delta(latest,previous,"orders"),pct(latest,previous,"orders"))}${deltaCard("Order Qty Δ",delta(latest,previous,"qty"),pct(latest,previous,"qty"))}`;
     const currentMonth=todayDateKey().slice(0,7)===latest.month;
     const completeness=currentMonth?` Current month is in progress${latest.lastDate?` through ${latest.lastDate}`:""}; its comparison is partial.`:"";
-    $("monthlyCompareNote").textContent=(previous?`${latest.month} compared with ${previous.month}. Positive values indicate an increase.`:`Only one month is available, so a month-over-month comparison is not yet possible.`)+completeness;
+    $("monthlyCompareNote").textContent=(previous?`${formatTrendMonth(latest.month)} compared with ${formatTrendMonth(previous.month)}. Positive values indicate an increase.`:`Only one month is available, so a month-over-month comparison is not yet possible.`)+completeness;
   }else{$("monthlyCompareKpis").innerHTML="";$("monthlyCompareNote").textContent="No monthly data available.";}
   $("monthlyTrendTbody").innerHTML=rows.slice().reverse().map(x=>{
     const prev=rows[rows.findIndex(y=>y.month===x.month)-1];
-    return `<tr><td>${esc(x.month)}</td><td>${x.orders.toLocaleString()}</td><td>${x.qty.toLocaleString()}</td><td>${x.picked.toLocaleString()}</td><td>${x.shipped.toLocaleString()}</td><td>${x.open.toLocaleString()}</td><td>${esc(delta(x,prev,"orders"))}</td><td>${esc(delta(x,prev,"qty"))}</td></tr>`;
+    return `<tr><td>${esc(formatTrendMonth(x.month))}</td><td>${x.orders.toLocaleString()}</td><td>${x.qty.toLocaleString()}</td><td>${x.picked.toLocaleString()}</td><td>${x.shipped.toLocaleString()}</td><td>${x.open.toLocaleString()}</td><td>${esc(delta(x,prev,"orders"))}</td><td>${esc(delta(x,prev,"qty"))}</td></tr>`;
   }).join("")||'<tr><td colspan="8" class="muted">No monthly data available.</td></tr>';
 }
 
