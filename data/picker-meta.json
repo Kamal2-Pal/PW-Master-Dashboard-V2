@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-31T10:19:31.347780Z",
-  "today": "2026-12-31",
-  "yesterdayArchived": "2026-12-30",
-  "sourceRows": 11839,
-  "liveRows": 0,
+  "generatedAt": "2027-01-01T10:47:19.490424Z",
+  "today": "2027-01-01",
+  "yesterdayArchived": "2026-12-31",
+  "sourceRows": 28120,
+  "liveRows": 28120,
   "yesterdayRows": 0,
   "historyRows": 301334
 }
